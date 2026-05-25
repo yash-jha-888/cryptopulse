@@ -24,8 +24,10 @@ export async function explainAnomaly(anomaly) {
   });
 
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Failed to explain anomaly: ${detail}`);
+    const contentType = response.headers.get("content-type") ?? "";
+    const detail = contentType.includes("application/json") ? await response.json() : await response.text();
+    const message = typeof detail === "string" ? detail : detail.detail;
+    throw new Error(message || `Failed to explain anomaly: ${response.status}`);
   }
 
   return response.json();

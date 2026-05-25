@@ -11,12 +11,28 @@ class OllamaExplanationService:
 
     async def explain(self, anomaly: AnomalyEvent) -> str:
         prompt = self._build_prompt(anomaly)
-        payload = {"model": self.model, "prompt": prompt, "stream": False}
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": 0.2,
+                "num_predict": 80,
+            },
+        }
 
-        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            response = await client.post(f"{self.base_url}/api/generate", json=payload)
-            response.raise_for_status()
-            data = response.json()
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.post(f"{self.base_url}/api/generate", json=payload)
+                response.raise_for_status()
+                data = response.json()
+        except httpx.ConnectError as exc:
+            raise RuntimeError(f"Ollama is not reachable at {self.base_url}") from exc
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text.strip()
+            raise RuntimeError(f"Ollama returned HTTP {exc.response.status_code}: {detail}") from exc
+        except httpx.TimeoutException as exc:
+            raise RuntimeError(f"Ollama timed out after {self.timeout_seconds} seconds") from exc
 
         explanation = str(data.get("response", "")).strip()
         if not explanation:
@@ -27,8 +43,8 @@ class OllamaExplanationService:
     def _build_prompt(anomaly: AnomalyEvent) -> str:
         features = anomaly.features
         return (
-            "You are a concise crypto market analyst. Explain this anomaly in 2-3 sentences. "
-            "Do not give trading advice.\n\n"
+            "You are a concise crypto market analyst. Explain this anomaly in exactly 2 short sentences. "
+            "Use fewer than 55 words. Do not give trading advice.\n\n"
             f"Symbol: {anomaly.symbol.upper()}\n"
             f"Price: {anomaly.price:.6f}\n"
             f"Anomaly score: {anomaly.score:.6f}\n"
